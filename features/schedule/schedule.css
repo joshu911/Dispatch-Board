@@ -1,0 +1,50 @@
+/* Styles used ONLY by the Schedule page. Imported by schedule-page.tsx. */
+
+/* Date navigator */
+.date-arrow { display:grid; width:34px; height:34px; place-items:center; border:1px solid var(--border); border-radius:8px; background:#fff; color:#596579; }
+.date-arrow { height:32px; width:32px; }
+.today-button { height:32px; border:1px solid var(--border); border-radius:8px; padding:0 13px; background:#fff; font-size:11px; font-weight:600; }
+
+/* Toolbar: Day/Week toggle */
+.view-toggle { border-radius:6px; padding:7px 12px; color:#718096; font-size:10px; font-weight:600; }
+.view-selected { background:#eaf1ff; color:#2864d7; }
+
+/* Export shortcut tile */
+.export-summary { transition:box-shadow .15s, transform .15s; }
+.export-summary:hover { transform:translateY(-1px); box-shadow:0 5px 18px #1c31500d; }
+
+/* Schedule grid, technician rows and job cards */
+.schedule-shell { overflow:hidden; border:1px solid var(--border); border-radius:11px; background:white; }
+.schedule-scroll { overflow-x:auto; }
+.schedule-grid { display:grid; min-width:880px; grid-template-columns:190px repeat(4,minmax(158px,1fr)); }
+.schedule-head { min-height:58px; display:flex; flex-direction:column; justify-content:center; gap:4px; border-bottom:1px solid var(--border); border-left:1px solid var(--border); padding:10px 12px; font-size:11px; font-weight:700; }
+.tech-head { flex-direction:row; align-items:center; border-left:0; color:#69778c; font-size:9px; letter-spacing:.06em; }
+.location-band { grid-column:1/-1; display:flex; align-items:center; gap:7px; border-bottom:1px solid #e6edf6; background:#f5f8fc; padding:9px 13px; color:#53647c; font-size:10px; font-weight:700; }
+.location-band svg { color:#2864d7; }
+.location-band span { margin-left:3px; color:#8793a5; font-size:9px; font-weight:400; }
+.tech-row { display:contents; }
+.tech-cell { min-height:90px; display:flex; align-items:flex-start; gap:9px; border-bottom:1px solid var(--border); padding:14px 10px; }
+.tech-avatar { display:grid; width:28px; height:28px; flex:none; place-items:center; border-radius:8px; font-size:9px; font-weight:700; }
+.avatar-blue { background:#e6efff;color:#3268be }.avatar-violet{background:#eeeaff;color:#6756b4}.avatar-amber{background:#fff2db;color:#a97118}.avatar-rose{background:#ffebef;color:#b65069}.avatar-green{background:#e4f5ed;color:#32815e}.avatar-slate{background:#e9edf2;color:#5d6c7e}.avatar-cyan{background:#e2f4f7;color:#328394}
+.job-cell { display:flex; min-height:90px; flex-direction:column; gap:5px; border-bottom:1px solid var(--border); border-left:1px solid var(--border); padding:7px; }
+.job-card { display:block; width:100%; border:1px solid #d8e5fb; border-radius:6px; background:#f1f6ff; padding:7px 8px; text-align:left; transition:transform .12s,box-shadow .12s; }
+.job-card:hover { z-index:1; transform:translateY(-1px); box-shadow:0 3px 9px #18325615; }
+.job-card b { color:#285cae; font-size:9px; }
+.job-time { display:flex; align-items:center; gap:3px; white-space:nowrap; color:#526c91; font-size:9px; }
+.job-service { display:block; margin-top:4px; color:#344761; font-size:9px; font-weight:600; }
+.job-client { display:block; overflow:hidden; margin-top:3px; color:#758196; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
+.service-installation { border-color:#d5ecdf; background:#eff8f2; }.service-installation b,.service-installation .job-time{color:#31825a}.service-de-installation{border-color:#f4dfc9;background:#fff7ef}.service-de-installation b,.service-de-installation .job-time{color:#b46b28}.service-inspection{border-color:#e2e7ee;background:#f5f7f9}.job-in-progress{box-shadow:inset 2px 0 #2864d7}.empty-slot{padding:6px 4px;color:#d1d8e1;font-size:12px}
+
+/* Double-booked panel */
+.alert-icon { display:grid; width:27px; height:27px; place-items:center; border-radius:7px; background:#fff0e9; color:#ca6632; }
+.alert-count { border-radius:12px; background:#fff0e9; padding:3px 8px; color:#bd5928; font-size:10px; font-weight:700; }
+.alert-card { border:1px solid #f0dfd5; border-radius:9px; background:#fffdfa; padding:12px; }
+/* (same look as the shared .status-pending pill) */
+.pending-pill { border-radius:20px; background:#fff1e6; padding:3px 7px; color:#b65c28; font-size:9px; font-weight:600; }
+
+/* Job detail drawer */
+.detail-drawer { animation:slide-in .18s ease-out; }
+@keyframes slide-in { from { transform:translateX(25px);opacity:.6 } to { transform:translateX(0);opacity:1 } }
+
+/* Small screens */
+@media(max-width:640px) { .schedule-grid{min-width:850px}.date-arrow{height:30px;width:30px} }

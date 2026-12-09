@@ -1,0 +1,80 @@
+"use client";
+
+import "./schedule.css";
+import { DataState, PageHeader, useToast } from "@/components/shared";
+import { weekdayUpper } from "@/lib/date";
+import { useDispatchData } from "@/lib/dispatch/dispatch-provider";
+import type { Job } from "@/lib/dispatch/types";
+import { DateNavigator } from "./components/date-navigator";
+import { DoubleBookedPanel } from "./components/double-booked-panel";
+import { JobDetailDrawer } from "./components/job-detail-drawer";
+import { ScheduleGrid } from "./components/schedule-grid";
+import { ScheduleSummary } from "./components/schedule-summary";
+import { ScheduleToolbar } from "./components/schedule-toolbar";
+import { useScheduleView } from "./use-schedule-view";
+
+/** The Schedule page: wires shared data (useDispatchData) to this page's own components. */
+export function SchedulePage() {
+  const { selectedDate, dayJobs, assignedJobs, pendingJobs, technicians, loading, error, reload, updateJob } =
+    useDispatchData();
+  const { showToast } = useToast();
+  const view = useScheduleView();
+
+  const handleUpdate = async (patch: Partial<Job>) => {
+    if (!view.selectedJob) return false;
+    const { id } = view.selectedJob;
+    const saved = await updateJob(id, patch);
+    if (saved) showToast(`${id} updated`);
+    return saved;
+  };
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={`${weekdayUpper(selectedDate)} · DAILY OPERATIONS`}
+        title="Dispatch schedule"
+        description="Coordinate field teams and keep every job moving."
+        actions={<DateNavigator />}
+      />
+      <DataState loading={loading} error={error} onRetry={reload}>
+        <ScheduleSummary locationCount={view.locations.length} />
+        <ScheduleToolbar
+          search={view.search}
+          onSearch={view.setSearch}
+          locations={view.locations}
+          locationFilter={view.locationFilter}
+          onLocationFilter={view.setLocationFilter}
+          typeFilter={view.typeFilter}
+          onTypeFilter={view.setTypeFilter}
+          weekView={view.weekView}
+          onWeekView={view.setWeekView}
+        />
+        <div className="mt-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+          <ScheduleGrid
+            technicians={view.visibleTechs}
+            locations={view.locations}
+            assignedJobs={assignedJobs}
+            typeFilter={view.typeFilter}
+            onSelectJob={(job) => view.openJob(job.id)}
+          />
+          <DoubleBookedPanel
+            pendingJobs={pendingJobs}
+            dayJobs={dayJobs}
+            open={view.doubleBookedOpen}
+            onToggle={view.toggleDoubleBooked}
+            onSelectJob={(job) => view.openJob(job.id)}
+          />
+        </div>
+      </DataState>
+      {view.selectedJob && (
+        <JobDetailDrawer
+          key={view.selectedJob.id}
+          job={view.selectedJob}
+          technicians={technicians}
+          onClose={view.closeJob}
+          onUpdate={handleUpdate}
+        />
+      )}
+    </>
+  );
+}
