@@ -28,7 +28,6 @@ export function ScheduleSummary({ locationCount }: { locationCount: number }) {
         value={leave.data ?? "—"}
         detail="Approved leave today"
       />
-      <StatCard icon={MapPin} label="Active locations" value={locationCount} detail="Weekly assignments" />
       <button onClick={() => router.push(ROUTES.export)} className="summary-card export-summary text-left">
         <span className="summary-icon">
           <Download size={17} />
