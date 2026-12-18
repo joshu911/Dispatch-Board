@@ -20,7 +20,7 @@ export function DateNavigator() {
       </button>
       <div className="ml-2 flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium">
         <CalendarDays size={15} className="text-primary" />
-        {fmtDate(selectedDate)}
+        {selectedDate ? fmtDate(selectedDate) : "Loading…"}
       </div>
     </div>
   );

@@ -39,3 +39,22 @@ export const timeLabel = (time: string) => {
   const [h, m] = time.split(":").map(Number);
   return `${h % 12 || 12}:${pad(m)} ${h >= 12 ? "PM" : "AM"}`;
 };
+
+/** Monday of the week that contains `iso` ("YYYY-MM-DD"). */
+export const weekStart = (iso: string) => addDays(iso, -((atNoon(iso).getDay() + 6) % 7));
+
+/** Sunday of the week that contains `iso`. */
+export const weekEnd = (iso: string) => addDays(weekStart(iso), 6);
+
+/** ISO timestamp → "Dec 7, 2026 at 4:18 PM" (empty string when missing). */
+export const fmtTimestamp = (isoTimestamp?: string) => {
+  if (!isoTimestamp) return "";
+  const d = new Date(isoTimestamp);
+  if (Number.isNaN(d.getTime())) return "";
+  const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return `${day} at ${time}`;
+};
+
+/** Date → "2:05:09 PM" (for "updated at" labels). */
+export const fmtClock = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });

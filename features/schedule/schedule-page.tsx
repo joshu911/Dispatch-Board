@@ -4,7 +4,7 @@ import "./schedule.css";
 import { DataState, PageHeader, useToast } from "@/components/shared";
 import { weekdayUpper } from "@/lib/date";
 import { useDispatchData } from "@/lib/dispatch/dispatch-provider";
-import type { Job } from "@/lib/dispatch/types";
+import type { JobChanges } from "@/lib/dispatch/types";
 import { DateNavigator } from "./components/date-navigator";
 import { DoubleBookedPanel } from "./components/double-booked-panel";
 import { JobDetailDrawer } from "./components/job-detail-drawer";
@@ -15,29 +15,29 @@ import { useScheduleView } from "./use-schedule-view";
 
 /** The Schedule page: wires shared data (useDispatchData) to this page's own components. */
 export function SchedulePage() {
-  const { selectedDate, dayJobs, assignedJobs, pendingJobs, technicians, loading, error, reload, updateJob } =
+  const { selectedDate, assignedJobs, pendingJobs, technicians, loading, error, reload, updateJob, live } =
     useDispatchData();
   const { showToast } = useToast();
   const view = useScheduleView();
 
-  const handleUpdate = async (patch: Partial<Job>) => {
+  const handleUpdate = async (changes: JobChanges, baseVersion: number) => {
     if (!view.selectedJob) return false;
-    const { id } = view.selectedJob;
-    const saved = await updateJob(id, patch);
-    if (saved) showToast(`${id} updated`);
+    const { id, ref } = view.selectedJob;
+    const saved = await updateJob(id, changes, baseVersion);
+    if (saved) showToast(changes.status === "Cancelled" ? `${ref} cancelled` : `${ref} saved`);
     return saved;
   };
 
   return (
     <>
       <PageHeader
-        eyebrow={`${weekdayUpper(selectedDate)} · DAILY OPERATIONS`}
+        eyebrow={selectedDate ? `${weekdayUpper(selectedDate)} · DAILY OPERATIONS` : "DAILY OPERATIONS"}
         title="Dispatch schedule"
         description="Coordinate field teams and keep every job moving."
         actions={<DateNavigator />}
       />
       <DataState loading={loading} error={error} onRetry={reload}>
-        <ScheduleSummary locationCount={view.locations.length} />
+        <ScheduleSummary />
         <ScheduleToolbar
           search={view.search}
           onSearch={view.setSearch}
@@ -56,10 +56,10 @@ export function SchedulePage() {
             assignedJobs={assignedJobs}
             typeFilter={view.typeFilter}
             onSelectJob={(job) => view.openJob(job.id)}
+            live={live}
           />
           <DoubleBookedPanel
             pendingJobs={pendingJobs}
-            dayJobs={dayJobs}
             open={view.doubleBookedOpen}
             onToggle={view.toggleDoubleBooked}
             onSelectJob={(job) => view.openJob(job.id)}

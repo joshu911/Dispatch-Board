@@ -3,6 +3,7 @@
 ## The one rule
 > Everything for **one page** lives in **one folder** under `features/`.
 > Anything used by **two or more pages** lives in **`components/shared/`** (UI) or **`lib/`** (data & helpers).
+> Anything that talks to the database lives in **`lib/server/`** and is only used by **`app/api/`**.
 
 Adding or changing something for one page therefore only touches that page's folder.
 
@@ -18,18 +19,26 @@ app/                              ROUTING ONLY — each page.tsx is 3 lines
     technicians-on-leave/page.tsx → <LeavePage />
     technician-locations/page.tsx → <LocationsPage />
     export/page.tsx               → <ExportPage />
+  api/                            THE BACKEND — thin route handlers over lib/server
+    jobcards/route.ts             GET  ?from&to[&undated=1]     jobs in a date range
+    jobcards/[id]/route.ts        PATCH { version, changes }     save; 409 if someone saved first
+    technicians/route.ts          GET  active technicians
+    leave/route.ts                GET  leave records
+    schedule/leave-count/route.ts GET  ?date                     techs on approved leave that day
+    location-assignments/route.ts GET  this week's tech → location list
+    live/route.ts                 GET  live connection (Server-Sent Events)
 
 features/                         ONE FOLDER PER PAGE (everything for that page)
   schedule/
     schedule-page.tsx             the page: wires data → components
-    components/                   grid, job card, drawer, toolbar, summary, double-booked panel, date navigator
+    components/                   grid, job card, drawer, toolbar, summary, needs-review panel, date navigator
     use-schedule-view.ts          search / filters / open jobcard (UI state of this page)
     schedule.config.ts            time buckets, filter labels
     schedule.helpers.ts           small pure functions
     schedule.service.ts           data only this page needs (leave count tile)
     schedule.css                  styles only this page uses
-  technicians-on-leave/           leave-page · leave.types · leave.data (placeholder) · leave.service (swap point)
-  technician-locations/           locations-page · locations.types · locations.data · locations.service
+  technicians-on-leave/           leave-page · leave.types · leave.service
+  technician-locations/           locations-page · locations.types · locations.service
   export/                         export-page · export.config (columns, defaults) · export.helpers (CSV)
 
 components/
@@ -37,32 +46,31 @@ components/
   shared/                         REUSABLE UI: app-shell, sidebar, topbar, page-header, stat-card,
                                   status-pill, data-table-card, data-state, toast
 lib/
-  api/                            config.ts (mock/backend switch) · endpoints.ts (all URLs) · client.ts (fetch)
-  dispatch/                       data used by 2+ pages: types · mock-data · job.service · technician.service ·
-                                  dispatch-provider (shared state) · navigation (sidebar menu + ROUTES)
+  api/                            config.ts (API base URL) · endpoints.ts (all URLs) · client.ts (fetch)
+  dispatch/                       data used by 2+ pages: types · job.service · technician.service ·
+                                  dispatch-provider (shared state) · use-live-updates (live connection) ·
+                                  navigation (sidebar menu + ROUTES) · app-config
+  server/                         SERVER ONLY: db (Postgres pool) · queries (all SQL) ·
+                                  live (listens to the database, fans changes out) · http (helpers)
   date.ts · use-async.ts · utils.ts
 ```
 
 ## How it runs
 1. Browser opens `/dispatch/schedule` → `app/layout.tsx` → `app/dispatch/layout.tsx`.
 2. `dispatch/layout.tsx` mounts `ToastProvider` → `DispatchProvider` → `AppShell`. They stay mounted while you move between pages, so shared state (jobs, technicians, selected date) is not reset.
-3. `DispatchProvider` calls `getTechnicians()` and `getJobs()`. Each service looks at `USE_MOCK_DATA`: placeholder data, or an HTTP call to the backend.
-4. The page component (`SchedulePage`) reads shared data with `useDispatchData()`, keeps its own UI state in `useScheduleView()`, and renders its components.
-5. Pages with their own data (Leave, Locations) load it through their own `*.service.ts` with `useAsync`.
-6. Editing a jobcard calls `updateJob()` → screen updates immediately → service saves → rolls back with a message if the save fails.
+3. `DispatchProvider` loads technicians and the jobs of the selected week (plus every Pending jobcard with no date) from `/api`, which reads PostgreSQL on Aiven as the `eezy_app` user.
+4. It also opens the live connection (`/api/live`). Whenever anything is saved — by another dispatcher, or by n8n from an email — the database announces it, `lib/server/live.ts` hears it, and every open screen updates. The header pill shows **Live**, **Connecting…** or **Reconnecting…**; after a drop the page reloads what it missed.
+5. Editing a jobcard (drawer → **Save**) sends only the changed fields with the version you were looking at. The database re-checks double-booking and leave. If someone else saved first you get a message and the latest copy, instead of overwriting their change.
 
-## Switching from placeholders to the backend
-1. Copy `.env.example` to `.env.local`, set `NEXT_PUBLIC_USE_MOCK_DATA=false` and `NEXT_PUBLIC_API_BASE_URL`, restart `pnpm dev`.
-2. Make these endpoints answer (paths are all in `lib/api/endpoints.ts`):
-   `GET/PATCH /jobcards`, `GET /technicians`, `GET /leave`, `GET /location-assignments`, `GET /schedule/leave-count?date=`
-3. If the backend's field names differ, edit the `*FromApi` function in that service file — it is the only place that knows backend field names:
-   `lib/dispatch/job.service.ts`, `lib/dispatch/technician.service.ts`,
-   `features/technicians-on-leave/leave.service.ts`, `features/technician-locations/locations.service.ts`.
-4. Delete the `*.data.ts` / `mock-data.ts` files when you no longer need placeholders.
+## Setup
+1. Copy `.env.example` to `.env.local` and fill in `APP_DATABASE_URL` (eezy_app's connection) and `DATABASE_CA_CERT_PATH`.
+2. `pnpm add pg` and `pnpm add -D @types/pg` (once), then `pnpm dev`.
+3. The database schema lives on Aiven (tables, double-booking check, change announcements, users).
+4. Until sign-in exists, every `/api` route answers 503 in production (`lib/server/http.ts`). Run on your own machine only.
 
 ## Recipes
 - **New page:** create `features/<page>/` (copy `technicians-on-leave` as a template) → add `app/dispatch/<page>/page.tsx` → add one line to `NAV_ITEMS` in `lib/dispatch/navigation.ts`.
-- **New column/field on one page:** edit that page's `*.types.ts`, `*.data.ts`, `*.service.ts` mapper and component. Nothing else changes.
-- **New field on jobs:** `lib/dispatch/types.ts`, `mock-data.ts`, `job.service.ts` (shared by Schedule and Export).
+- **New column/field on one page:** edit that page's `*.types.ts`, the query in `lib/server/queries.ts`, and the component.
+- **New field on jobs:** the database column (Aiven), `JOB_SELECT` in `lib/server/queries.ts`, and `lib/dispatch/types.ts`. Make it editable by adding it to `JobChanges` and `COLUMN` + `validateChanges` in `queries.ts`.
 - **Component needed by a second page:** move it from `features/<page>/components/` to `components/shared/` and export it from `components/shared/index.ts`.
-- **Change a placeholder label/number:** time slots → `schedule.config.ts`; CSV columns → `export.config.ts`; brand/user initials → `lib/dispatch/app-config.ts`.
+- **Change a label/number:** time slots → `schedule.config.ts`; CSV columns → `export.config.ts`; brand/user initials → `lib/dispatch/app-config.ts`.

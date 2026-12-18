@@ -1,16 +1,18 @@
 import { API_BASE_URL } from "./config";
 
+/** A failed request. `status` is the HTTP code; `body` is what the server sent back (if JSON). */
 export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public body: unknown = null,
   ) {
     super(message);
     this.name = "ApiError";
   }
 }
 
-/** Add auth headers here once the backend needs them (e.g. Authorization: Bearer ...). */
+/** Add auth headers here once sign-in exists (e.g. Authorization: Bearer ...). */
 function authHeaders(): Record<string, string> {
   return {};
 }
@@ -22,7 +24,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers: { "Content-Type": "application/json", ...authHeaders(), ...init.headers },
   });
   if (!res.ok) {
-    throw new ApiError(res.status, `${init.method ?? "GET"} ${path} failed (${res.status})`);
+    const body = await res.json().catch(() => null);
+    const message = (body as { error?: string } | null)?.error ?? `${init.method ?? "GET"} ${path} failed (${res.status})`;
+    throw new ApiError(res.status, message, body);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }

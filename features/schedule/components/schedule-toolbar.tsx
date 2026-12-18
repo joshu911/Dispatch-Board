@@ -25,7 +25,7 @@ export function ScheduleToolbar(p: Props) {
             value={p.search}
             onChange={(e) => p.onSearch(e.target.value)}
             placeholder="Search technicians"
-            className="control-input w-[205px] pl-9"
+            className="control-input search-input w-[205px]"
             aria-label="Search technicians"
           />
         </div>

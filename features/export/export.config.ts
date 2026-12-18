@@ -3,6 +3,9 @@
 /** The default date range is "today" → today + this many days. */
 export const DEFAULT_RANGE_DAYS = 6;
 
+/** Longest range one export can cover (the API allows up to 92 days per request). */
+export const MAX_RANGE_DAYS = 92;
+
 /** CSV column headers, in order. Keep in sync with `toRow` in export.helpers.ts. */
 export const CSV_HEADERS = [
   "Technician",

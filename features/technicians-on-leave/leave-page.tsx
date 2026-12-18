@@ -3,6 +3,7 @@
 import { Clock3, Plus, ShieldCheck, Users } from "lucide-react";
 import { DataState, DataTableCard, PageHeader, StatCard, StatusPill, type Column } from "@/components/shared";
 import { fmtShortDate } from "@/lib/date";
+import { useDispatchData } from "@/lib/dispatch/dispatch-provider";
 import { useAsync } from "@/lib/use-async";
 import { getLeaveRecords } from "./leave.service";
 import type { LeaveRecord, LeaveStatus } from "./leave.types";
@@ -28,7 +29,9 @@ const columns: Column<LeaveRecord>[] = [
 ];
 
 export function LeavePage() {
-  const { data, loading, error, reload } = useAsync(getLeaveRecords);
+  // Reloads by itself whenever leave changes anywhere (live connection).
+  const { leaveVersion } = useDispatchData();
+  const { data, loading, error, reload } = useAsync(getLeaveRecords, [leaveVersion]);
   const records = data ?? [];
 
   return (
@@ -38,7 +41,7 @@ export function LeavePage() {
         title="Technicians on leave"
         description="Review leave requests and upcoming technician availability."
       />
-      <DataState loading={loading} error={error} onRetry={reload}>
+      <DataState loading={loading && !data} error={error} onRetry={reload}>
         <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <StatCard icon={Users} label="Leave records" value={records.length} detail="Across your team" />
           <StatCard

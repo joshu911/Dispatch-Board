@@ -3,12 +3,15 @@
 import { MapPin, Plus } from "lucide-react";
 import { DataState, DataTableCard, PageHeader, StatCard, type Column } from "@/components/shared";
 import { fmtMonthDay, fmtMonthDayYear, fmtShortDate } from "@/lib/date";
+import { useDispatchData } from "@/lib/dispatch/dispatch-provider";
 import { useAsync } from "@/lib/use-async";
 import { getWeeklyAssignments } from "./locations.service";
 import type { LocationAssignment } from "./locations.types";
 
 export function LocationsPage() {
-  const { data, loading, error, reload } = useAsync(getWeeklyAssignments);
+  // Reloads by itself whenever technicians change (the shared list is refreshed live).
+  const { technicians } = useDispatchData();
+  const { data, loading, error, reload } = useAsync(getWeeklyAssignments, [technicians]);
   const assignments = data?.assignments ?? [];
   const locations = Array.from(new Set(assignments.map((a) => a.location)));
 
@@ -46,7 +49,7 @@ export function LocationsPage() {
         title="Technician locations"
         description="Manage where each technician is assigned for the current week."
       />
-      <DataState loading={loading} error={error} onRetry={reload}>
+      <DataState loading={loading && !data} error={error} onRetry={reload}>
         <div className="mt-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
           {locations.map((location) => (
             <StatCard

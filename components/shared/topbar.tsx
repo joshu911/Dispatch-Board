@@ -1,13 +1,23 @@
 import { AlertTriangle } from "lucide-react";
 import { CURRENT_USER } from "@/lib/dispatch/app-config";
+import type { LiveStatus } from "@/lib/dispatch/use-live-updates";
 
-/** Sticky header: breadcrumb on the left; connection status, alerts bell and user avatar on the right. */
+/** Pill text and colours for each state of the live connection. */
+const CONNECTION = {
+  live: { label: "Live", pill: "bg-emerald-50 text-emerald-700", dot: "live-dot" },
+  connecting: { label: "Connecting…", pill: "bg-slate-100 text-slate-600", dot: "live-dot dot-waiting" },
+  reconnecting: { label: "Reconnecting…", pill: "bg-amber-50 text-amber-700", dot: "live-dot dot-warning" },
+} as const;
+
+/** Sticky header: breadcrumb on the left; live connection status, alerts bell and user avatar on the right. */
 export function Topbar({
   section,
   alertCount,
   onAlertsClick,
+  connection,
 }: {
   section: string;
+  connection: LiveStatus;
   alertCount: number;
   onAlertsClick: () => void;
 }) {
@@ -19,8 +29,12 @@ export function Topbar({
         <span className="font-semibold text-foreground">{section}</span>
       </div>
       <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-[11px] font-medium text-emerald-700">
-          <span className="live-dot" /> Connected
+        <div
+          role="status"
+          title={connection === "live" ? "Changes appear here as they happen" : "Changes will appear once reconnected"}
+          className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-medium ${CONNECTION[connection].pill}`}
+        >
+          <span className={CONNECTION[connection].dot} /> {CONNECTION[connection].label}
         </div>
         <button className="icon-button" aria-label="Notifications" onClick={onAlertsClick}>
           <span className="relative">

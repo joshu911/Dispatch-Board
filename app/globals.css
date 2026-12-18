@@ -28,6 +28,8 @@ body { margin:0; background:var(--background); color:var(--foreground); font-siz
 .nav-count { margin-left:auto; border-radius:12px; background:#334b70; padding:2px 7px; font-size:10px; }
 .connection-box { margin:0 8px; border:1px solid #ffffff15; border-radius:10px; padding:12px; }
 .live-dot { display:inline-block; width:7px; height:7px; border-radius:100%; background:#20b879; box-shadow:0 0 0 3px #20b87920; }
+.live-dot.dot-warning { background:#d18a1d; box-shadow:0 0 0 3px #d18a1d22; }
+.live-dot.dot-waiting { background:#94a3b8; box-shadow:0 0 0 3px #94a3b822; }
 .user-avatar,.header-avatar { display:grid; width:32px; height:32px; flex:none; place-items:center; border-radius:50%; background:#344964; color:white; font-size:10px; font-weight:700; }
 .header-avatar { background:#dfe9fa; color:#2b569c; }
 .icon-button { display:grid; width:34px; height:34px; place-items:center; border:1px solid var(--border); border-radius:8px; background:#fff; color:#596579; }

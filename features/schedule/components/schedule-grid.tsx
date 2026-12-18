@@ -1,6 +1,8 @@
 import { MapPin } from "lucide-react";
 import { Fragment } from "react";
+import { fmtClock } from "@/lib/date";
 import type { Job, Technician } from "@/lib/dispatch/types";
+import type { LiveStatus } from "@/lib/dispatch/use-live-updates";
 import { ALL_JOB_TYPES, TIME_BUCKETS } from "../schedule.config";
 import { bucketIndexFor } from "../schedule.helpers";
 import { JobCard } from "./job-card";
@@ -14,10 +16,12 @@ type Props = {
   assignedJobs: Job[];
   typeFilter: string;
   onSelectJob: (job: Job) => void;
+  /** Live connection state, shown in the footer. */
+  live: { status: LiveStatus; lastUpdate: Date | null };
 };
 
 /** The big technician × time-slot table. */
-export function ScheduleGrid({ technicians, locations, assignedJobs, typeFilter, onSelectJob }: Props) {
+export function ScheduleGrid({ technicians, locations, assignedJobs, typeFilter, onSelectJob, live }: Props) {
   return (
     <section className="schedule-shell min-w-0">
       <div className="schedule-scroll">
@@ -46,7 +50,7 @@ export function ScheduleGrid({ technicians, locations, assignedJobs, typeFilter,
                 {technicians
                   .filter((t) => t.location === loc)
                   .map((tech) => (
-                    <div className="tech-row" key={tech.name}>
+                    <div className="tech-row" key={tech.id}>
                       <div className="tech-cell">
                         <div className={`tech-avatar avatar-${tech.color}`}>{tech.initials}</div>
                         <div className="min-w-0">
@@ -54,14 +58,14 @@ export function ScheduleGrid({ technicians, locations, assignedJobs, typeFilter,
                           <div className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
                             <span>{tech.role}</span>
                             <span className="h-1 w-1 rounded-full bg-slate-300" />
-                            <span>{tech.location}</span>
+                            <span title={tech.baseSpot ? `${tech.location} · ${tech.baseSpot}` : undefined}>{tech.baseSpot || tech.location}</span>
                           </div>
                         </div>
                       </div>
                       {TIME_BUCKETS.map((_, idx) => {
                         const cards = assignedJobs.filter(
                           (j) =>
-                            j.technician === tech.name &&
+                            j.technicianId === tech.id &&
                             bucketIndexFor(j.time) === idx &&
                             (typeFilter === ALL_JOB_TYPES || j.service === typeFilter),
                         );
@@ -85,8 +89,18 @@ export function ScheduleGrid({ technicians, locations, assignedJobs, typeFilter,
         <span>
           Showing <b className="text-foreground">{technicians.length}</b> technicians · Sorted by location
         </span>
-        <span className="flex items-center gap-1">
-          <span className="live-dot" /> Schedule synced just now
+        <span className="flex items-center gap-1" role="status">
+          {live.status === "live" ? (
+            <>
+              <span className="live-dot" /> Live
+              {live.lastUpdate && <> · updated {fmtClock(live.lastUpdate)}</>}
+            </>
+          ) : (
+            <>
+              <span className="live-dot dot-warning" />
+              {live.status === "connecting" ? "Connecting…" : "Reconnecting… changes will appear once back"}
+            </>
+          )}
         </span>
       </div>
     </section>

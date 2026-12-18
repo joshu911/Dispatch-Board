@@ -1,20 +1,21 @@
 import { AlertTriangle, ArrowRight, Check, ChevronDown } from "lucide-react";
-import { timeLabel } from "@/lib/date";
+import { fmtShortDate, timeLabel } from "@/lib/date";
 import type { Job } from "@/lib/dispatch/types";
-import { findConflict } from "../schedule.helpers";
+import { conflictReason } from "../schedule.helpers";
 
 type Props = {
-  /** Incoming jobcards waiting for review on the selected day. */
+  /** Jobcards waiting for a dispatcher: Pending on the selected day, or Pending with no date yet. */
   pendingJobs: Job[];
-  /** All jobs of the selected day (used to find the jobcard each alert clashes with). */
-  dayJobs: Job[];
   open: boolean;
   onToggle: () => void;
   onSelectJob: (job: Job) => void;
 };
 
-/** Right-hand panel listing incoming jobcards that clash with an existing slot. */
-export function DoubleBookedPanel({ pendingJobs, dayJobs, open, onToggle, onSelectJob }: Props) {
+/**
+ * Right-hand panel listing incoming jobcards a dispatcher must look at: double-booked,
+ * technician on leave, or no technician / time yet. Opening one shows the drawer to fix it.
+ */
+export function DoubleBookedPanel({ pendingJobs, open, onToggle, onSelectJob }: Props) {
   return (
     <aside className="overflow-hidden rounded-xl border border-border bg-card">
       <button
@@ -28,9 +29,9 @@ export function DoubleBookedPanel({ pendingJobs, dayJobs, open, onToggle, onSele
             <span className="alert-icon">
               <AlertTriangle size={15} />
             </span>
-            Double-booked
+            Needs review
           </span>
-          <span className="mt-1 block text-[11px] text-muted-foreground">Incoming jobcards to review</span>
+          <span className="mt-1 block text-[11px] text-muted-foreground">Incoming jobcards</span>
         </span>
         <span className="flex items-center gap-3">
           <span className="alert-count">{pendingJobs.length}</span>
@@ -44,27 +45,28 @@ export function DoubleBookedPanel({ pendingJobs, dayJobs, open, onToggle, onSele
         <div>
           <div className="space-y-3 p-3">
             {pendingJobs.length ? (
-              pendingJobs.map((alert) => (
-                <button key={alert.id} onClick={() => onSelectJob(alert)} className="alert-card w-full text-left">
+              pendingJobs.map((job) => (
+                <button key={job.id} onClick={() => onSelectJob(job)} className="alert-card w-full text-left">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-foreground">{alert.id}</span>
+                    <span className="font-bold text-foreground">{job.ref}</span>
                     <span className="pending-pill">Needs review</span>
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-y-2 text-[11px]">
-                    <span className="text-muted-foreground">Requested time</span>
-                    <span className="text-right font-medium">{timeLabel(alert.time)}</span>
+                    <span className="text-muted-foreground">Requested</span>
+                    <span className="text-right font-medium">
+                      {job.date ? fmtShortDate(job.date) : "No date"}
+                      {job.time ? ` · ${timeLabel(job.time)}` : ""}
+                    </span>
                     <span className="text-muted-foreground">Technician</span>
-                    <span className="text-right font-medium">{alert.technician}</span>
-                    <span className="text-muted-foreground">Location</span>
-                    <span className="text-right font-medium">{alert.location}</span>
+                    <span className="text-right font-medium">{job.technician || "Unassigned"}</span>
+                    <span className="text-muted-foreground">Client</span>
+                    <span className="truncate text-right font-medium">{job.client || "—"}</span>
                   </div>
                   <div className="mt-3 rounded-md bg-rose-50 px-2.5 py-2 text-[10px] leading-relaxed text-rose-800">
-                    <b>Conflict:</b> Slot already taken
-                    <br />
-                    <b>Existing jobcard:</b> {findConflict(alert, dayJobs)?.id || "—"}
+                    <b>Reason:</b> {conflictReason(job) ?? "Waiting for a dispatcher"}
                   </div>
                   <div className="mt-3 flex items-center justify-between text-[10px] font-semibold text-primary">
-                    Review alert <ArrowRight size={12} />
+                    Review jobcard <ArrowRight size={12} />
                   </div>
                 </button>
               ))
@@ -73,13 +75,13 @@ export function DoubleBookedPanel({ pendingJobs, dayJobs, open, onToggle, onSele
                 <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
                   <Check size={18} />
                 </div>
-                <p className="mt-3 text-xs font-semibold">No conflicts to review</p>
-                <p className="mt-1 text-[10px] text-muted-foreground">New alerts will appear here.</p>
+                <p className="mt-3 text-xs font-semibold">Nothing to review</p>
+                <p className="mt-1 text-[10px] text-muted-foreground">New jobcards that need a decision appear here.</p>
               </div>
             )}
           </div>
           <div className="border-t border-border px-4 py-3 text-[10px] text-muted-foreground">
-            Original assignments are always preserved.
+            Existing bookings are never moved automatically.
           </div>
         </div>
       )}

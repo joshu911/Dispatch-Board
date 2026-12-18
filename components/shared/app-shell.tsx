@@ -14,7 +14,7 @@ import { Topbar } from "./topbar";
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { dayJobs, pendingJobs } = useDispatchData();
+  const { dayJobs, pendingJobs, live } = useDispatchData();
   const { showToast } = useToast();
 
   const section = NAV_ITEMS.find((item) => item.href === pathname)?.name ?? "Dispatch";
@@ -26,6 +26,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Topbar
           section={section}
           alertCount={pendingJobs.length}
+          connection={live.status}
           onAlertsClick={() => showToast(`${pendingJobs.length} jobcards need review`)}
         />
         <div className="mx-auto max-w-[1700px] px-7 py-7">{children}</div>

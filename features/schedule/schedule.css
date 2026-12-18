@@ -5,7 +5,8 @@
 .date-arrow { height:32px; width:32px; }
 .today-button { height:32px; border:1px solid var(--border); border-radius:8px; padding:0 13px; background:#fff; font-size:11px; font-weight:600; }
 
-/* Toolbar: Day/Week toggle */
+/* Toolbar: search box (room for the icon) and Day/Week toggle */
+.control-input.search-input { padding-left:34px; }
 .view-toggle { border-radius:6px; padding:7px 12px; color:#718096; font-size:10px; font-weight:600; }
 .view-selected { background:#eaf1ff; color:#2864d7; }
 
@@ -35,7 +36,11 @@
 .job-client { display:block; overflow:hidden; margin-top:3px; color:#758196; font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
 .service-installation { border-color:#d5ecdf; background:#eff8f2; }.service-installation b,.service-installation .job-time{color:#31825a}.service-de-installation{border-color:#f4dfc9;background:#fff7ef}.service-de-installation b,.service-de-installation .job-time{color:#b46b28}.service-inspection{border-color:#e2e7ee;background:#f5f7f9}.job-in-progress{box-shadow:inset 2px 0 #2864d7}.empty-slot{padding:6px 4px;color:#d1d8e1;font-size:12px}
 
-/* Double-booked panel */
+/* Jobs the database flagged (clash or leave) */
+.job-flagged { border-color:#efc2c2 !important; box-shadow:inset 2px 0 #d14a4a; }
+.job-flag-icon { color:#c93f3f; flex:none; }
+
+/* Needs-review panel */
 .alert-icon { display:grid; width:27px; height:27px; place-items:center; border-radius:7px; background:#fff0e9; color:#ca6632; }
 .alert-count { border-radius:12px; background:#fff0e9; padding:3px 8px; color:#bd5928; font-size:10px; font-weight:700; }
 .alert-card { border:1px solid #f0dfd5; border-radius:9px; background:#fffdfa; padding:12px; }
@@ -43,6 +48,10 @@
 .pending-pill { border-radius:20px; background:#fff1e6; padding:3px 7px; color:#b65c28; font-size:9px; font-weight:600; }
 
 /* Job detail drawer */
+.drawer-warning { border-radius:8px; background:#fdeeee; padding:10px 12px; color:#9b2f2f; font-size:11px; line-height:1.5; }
+.primary-button.danger-button { background:#b42f3c; } .primary-button.danger-button:hover { background:#9c2633; }
+.secondary-button.danger-text { color:#b42f3c; }
+.field-error { margin-top:6px; color:#b83a3a; font-size:10px; }
 .detail-drawer { animation:slide-in .18s ease-out; }
 @keyframes slide-in { from { transform:translateX(25px);opacity:.6 } to { transform:translateX(0);opacity:1 } }
 

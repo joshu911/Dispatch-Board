@@ -1,15 +1,13 @@
 /**
  * Technicians — used by schedule, locations and export.
- *
- * To connect the backend: set NEXT_PUBLIC_USE_MOCK_DATA=false and make sure
- * GET {API_BASE_URL}/technicians answers. If the field names differ, change
- * `technicianFromApi` below — it is the ONLY place that knows backend field names.
+ *   GET {API_BASE_URL}/technicians → [{ id, name, role, locationId, location, baseSpot }]
+ * Initials and avatar colour are worked out here, in the browser.
  */
 import { api } from "@/lib/api/client";
-import { USE_MOCK_DATA } from "@/lib/api/config";
 import { endpoints } from "@/lib/api/endpoints";
-import { MOCK_TECHNICIANS } from "./mock-data";
-import type { AvatarColor, Technician } from "./types";
+import { NO_LOCATION, type AvatarColor, type Technician } from "./types";
+
+type TechnicianRow = Omit<Technician, "initials" | "color">;
 
 const AVATAR_COLORS: AvatarColor[] = ["blue", "violet", "amber", "rose", "green", "slate", "cyan"];
 
@@ -21,20 +19,19 @@ const initialsOf = (name: string) =>
     .map((part) => part[0]?.toUpperCase())
     .join("");
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function technicianFromApi(row: any, index: number): Technician {
-  const name: string = row.name;
-  return {
-    name,
-    role: row.role ?? "",
-    location: row.location ?? "",
-    initials: row.initials ?? initialsOf(name),
-    color: row.color ?? AVATAR_COLORS[index % AVATAR_COLORS.length],
-  };
-}
+/** Same tech → same colour every time (based on their id, not their place in the list). */
+const colorFor = (id: string) => {
+  let hash = 0;
+  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+};
 
 export async function getTechnicians(): Promise<Technician[]> {
-  if (USE_MOCK_DATA) return MOCK_TECHNICIANS;
-  const rows = await api.get<unknown[]>(endpoints.technicians);
-  return rows.map(technicianFromApi);
+  const rows = await api.get<TechnicianRow[]>(endpoints.technicians);
+  return rows.map((row) => ({
+    ...row,
+    location: row.location || NO_LOCATION,
+    initials: initialsOf(row.name),
+    color: colorFor(row.id),
+  }));
 }

@@ -4,22 +4,36 @@ import { ArrowDownToLine, FileSpreadsheet } from "lucide-react";
 import { useState } from "react";
 import { DataState, PageHeader, useToast } from "@/components/shared";
 import { addDays } from "@/lib/date";
+import { getJobs } from "@/lib/dispatch/job.service";
+import { useAsync } from "@/lib/use-async";
 import { useDispatchData } from "@/lib/dispatch/dispatch-provider";
-import { csvFileName, DEFAULT_RANGE_DAYS, INCLUDED_ITEMS } from "./export.config";
-import { buildScheduleCsv, downloadCsv, jobsInRange } from "./export.helpers";
+import { csvFileName, DEFAULT_RANGE_DAYS, INCLUDED_ITEMS, MAX_RANGE_DAYS } from "./export.config";
+import { buildScheduleCsv, downloadCsv, rangeDays } from "./export.helpers";
 
 export function ExportPage() {
-  const { jobs, technicians, today, loading, error, reload } = useDispatchData();
+  const { technicians, today, loading, error, reload } = useDispatchData();
   const { showToast } = useToast();
 
   // null = "not touched yet" → falls back to the default range around today
   const [fromInput, setFromInput] = useState<string | null>(null);
   const [toInput, setToInput] = useState<string | null>(null);
   const from = fromInput ?? today;
-  const to = toInput ?? addDays(today, DEFAULT_RANGE_DAYS);
+  const to = toInput ?? (today ? addDays(today, DEFAULT_RANGE_DAYS) : "");
 
-  const selected = jobsInRange(jobs, from, to);
   const invalid = !from || !to || from > to;
+  const tooLong = !invalid && rangeDays(from, to) > MAX_RANGE_DAYS;
+
+  // The export loads its own range from the database (not just the week on the schedule screen).
+  const range = useAsync(
+    () => (invalid || tooLong ? Promise.resolve([]) : getJobs(from, to)),
+    [from, to, invalid, tooLong],
+  );
+  const selected = range.data ?? [];
+  const rangeProblem = invalid
+    ? "The From date must be on or before the To date."
+    : tooLong
+      ? `Choose a range of ${MAX_RANGE_DAYS} days or fewer.`
+      : null;
 
   const handleDownload = () => {
     downloadCsv(csvFileName(from, to), buildScheduleCsv(selected, technicians));
@@ -64,6 +78,11 @@ export function ExportPage() {
               />
             </label>
           </div>
+          {rangeProblem && (
+            <p className="mt-3 text-[11px] text-rose-700" role="alert">
+              {rangeProblem}
+            </p>
+          )}
           <div className="mt-6 rounded-lg bg-slate-50 p-4">
             <div className="text-xs font-semibold">Included in your export</div>
             <div className="mt-3 grid gap-2 text-[11px] text-muted-foreground sm:grid-cols-2">
@@ -72,11 +91,19 @@ export function ExportPage() {
               ))}
             </div>
           </div>
-          <button onClick={handleDownload} disabled={invalid} className="primary-button mt-6">
+          <button
+            onClick={handleDownload}
+            disabled={!!rangeProblem || range.loading || !!range.error}
+            className="primary-button mt-6"
+          >
             <ArrowDownToLine size={15} /> Download Excel-compatible CSV
           </button>
           <p className="mt-3 text-[10px] text-muted-foreground">
-            Includes {selected.length} jobcards in the selected range.
+            {range.error
+              ? "Couldn't load jobcards for this range. Try again in a moment."
+              : range.loading
+                ? "Counting jobcards…"
+                : `Includes ${selected.length} jobcards in the selected range.`}
           </p>
         </div>
       </DataState>
