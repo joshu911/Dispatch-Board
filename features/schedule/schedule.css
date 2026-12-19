@@ -57,3 +57,10 @@
 
 /* Small screens */
 @media(max-width:640px) { .schedule-grid{min-width:850px}.date-arrow{height:30px;width:30px} }
+
+/* Technician on approved leave that day: the whole row is tinted red */
+.tech-on-leave .tech-cell { background:#fdf3f3; }
+.job-cell.slot-on-leave { background:#fbe9e9; }
+.leave-slot { display:flex; height:100%; min-height:48px; flex-direction:column; align-items:center; justify-content:center; gap:2px; border:1px dashed #efb9b9; border-radius:8px; color:#b42f3c; font-size:10px; text-align:center; }
+.leave-slot b { font-size:10.5px; font-weight:700; }
+.tech-leave-pill { flex:none; border-radius:999px; background:#fbe1e1; padding:1px 7px; color:#b42f3c; font-size:9px; font-weight:700; }

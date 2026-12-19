@@ -1,8 +1,9 @@
 import { MapPin } from "lucide-react";
 import { Fragment } from "react";
-import { fmtClock } from "@/lib/date";
+import { fmtClock, fmtShortDate } from "@/lib/date";
 import type { Job, Technician } from "@/lib/dispatch/types";
 import type { LiveStatus } from "@/lib/dispatch/use-live-updates";
+import type { GridLeave } from "../schedule.service";
 import { ALL_JOB_TYPES, TIME_BUCKETS } from "../schedule.config";
 import { bucketIndexFor } from "../schedule.helpers";
 import { JobCard } from "./job-card";
@@ -14,6 +15,8 @@ type Props = {
   locations: string[];
   /** Jobs of the selected day that are assigned (not pending/cancelled). */
   assignedJobs: Job[];
+  /** Technicians on approved leave on the selected day → their leave (row shown in red). */
+  leaveByTech: Map<string, GridLeave>;
   typeFilter: string;
   onSelectJob: (job: Job) => void;
   /** Live connection state, shown in the footer. */
@@ -21,7 +24,7 @@ type Props = {
 };
 
 /** The big technician × time-slot table. */
-export function ScheduleGrid({ technicians, locations, assignedJobs, typeFilter, onSelectJob, live }: Props) {
+export function ScheduleGrid({ technicians, locations, assignedJobs, leaveByTech, typeFilter, onSelectJob, live }: Props) {
   return (
     <section className="schedule-shell min-w-0">
       <div className="schedule-scroll">
@@ -49,8 +52,10 @@ export function ScheduleGrid({ technicians, locations, assignedJobs, typeFilter,
                 </div>
                 {technicians
                   .filter((t) => t.location === loc)
-                  .map((tech) => (
-                    <div className="tech-row" key={tech.id}>
+                  .map((tech) => {
+                    const leave = leaveByTech.get(tech.id);
+                    return (
+                    <div className={`tech-row ${leave ? "tech-on-leave" : ""}`} key={tech.id}>
                       <div className="tech-cell">
                         <div className={`tech-avatar avatar-${tech.color}`}>{tech.initials}</div>
                         <div className="min-w-0">
@@ -60,6 +65,7 @@ export function ScheduleGrid({ technicians, locations, assignedJobs, typeFilter,
                             <span className="h-1 w-1 rounded-full bg-slate-300" />
                             <span title={tech.baseSpot ? `${tech.location} · ${tech.baseSpot}` : undefined}>{tech.baseSpot || tech.location}</span>
                           </div>
+                          {leave && <span className="tech-leave-pill mt-1.5 inline-block">On leave</span>}
                         </div>
                       </div>
                       {TIME_BUCKETS.map((_, idx) => {
@@ -70,9 +76,20 @@ export function ScheduleGrid({ technicians, locations, assignedJobs, typeFilter,
                             (typeFilter === ALL_JOB_TYPES || j.service === typeFilter),
                         );
                         return (
-                          <div key={idx} className="job-cell">
+                          <div key={idx} className={`job-cell ${leave ? "slot-on-leave" : ""}`}>
                             {cards.length ? (
                               cards.map((j) => <JobCard key={j.id} job={j} onSelect={onSelectJob} />)
+                            ) : leave ? (
+                              <div className="leave-slot">
+                                {idx === 0 ? (
+                                  <>
+                                    <b>{leave.type}</b>
+                                    <span>until {fmtShortDate(leave.end)}</span>
+                                  </>
+                                ) : (
+                                  "On leave"
+                                )}
+                              </div>
                             ) : (
                               <div className="empty-slot">—</div>
                             )}
@@ -80,7 +97,8 @@ export function ScheduleGrid({ technicians, locations, assignedJobs, typeFilter,
                         );
                       })}
                     </div>
-                  ))}
+                    );
+                  })}
               </Fragment>
             ))}
         </div>

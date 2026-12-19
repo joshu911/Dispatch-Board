@@ -11,6 +11,7 @@ export const endpoints = {
   technicians: "/technicians",
   technician: (id: string) => `/technicians/${q(id)}`,
   leaveRecords: "/leave",
+  leaveBetween: (from: string, to: string) => `/leave?from=${q(from)}&to=${q(to)}`,
   locations: "/locations",
   scheduleLeaveCount: (date: string) => `/schedule/leave-count?date=${q(date)}`,
   live: "/live",

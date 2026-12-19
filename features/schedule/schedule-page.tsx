@@ -3,7 +3,10 @@
 import "./schedule.css";
 import { DataState, PageHeader, useToast } from "@/components/shared";
 import { weekdayUpper } from "@/lib/date";
+import { useMemo } from "react";
+import { weekEnd, weekStart } from "@/lib/date";
 import { useDispatchData } from "@/lib/dispatch/dispatch-provider";
+import { useAsync } from "@/lib/use-async";
 import type { JobChanges } from "@/lib/dispatch/types";
 import { DateNavigator } from "./components/date-navigator";
 import { DoubleBookedPanel } from "./components/double-booked-panel";
@@ -11,12 +14,23 @@ import { JobDetailDrawer } from "./components/job-detail-drawer";
 import { ScheduleGrid } from "./components/schedule-grid";
 import { ScheduleSummary } from "./components/schedule-summary";
 import { ScheduleToolbar } from "./components/schedule-toolbar";
+import { getLeaveBetween, type GridLeave } from "./schedule.service";
 import { useScheduleView } from "./use-schedule-view";
 
 /** The Schedule page: wires shared data (useDispatchData) to this page's own components. */
 export function SchedulePage() {
-  const { selectedDate, assignedJobs, pendingJobs, technicians, loading, error, reload, updateJob, live } =
+  const { selectedDate, assignedJobs, pendingJobs, technicians, loading, error, reload, updateJob, live, leaveVersion } =
     useDispatchData();
+
+  // Approved leave for the week on screen; reloads when the week changes or leave changes anywhere.
+  const from = selectedDate ? weekStart(selectedDate) : "";
+  const to = selectedDate ? weekEnd(selectedDate) : "";
+  const weekLeave = useAsync(() => (from ? getLeaveBetween(from, to) : Promise.resolve([])), [from, to, leaveVersion]);
+  const leaveByTech = useMemo(() => {
+    const map = new Map<string, GridLeave>();
+    for (const l of weekLeave.data ?? []) if (l.start <= selectedDate && l.end >= selectedDate) map.set(l.technicianId, l);
+    return map;
+  }, [weekLeave.data, selectedDate]);
   const { showToast } = useToast();
   const view = useScheduleView();
 
@@ -54,6 +68,7 @@ export function SchedulePage() {
             technicians={view.visibleTechs}
             locations={view.locations}
             assignedJobs={assignedJobs}
+            leaveByTech={leaveByTech}
             typeFilter={view.typeFilter}
             onSelectJob={(job) => view.openJob(job.id)}
             live={live}

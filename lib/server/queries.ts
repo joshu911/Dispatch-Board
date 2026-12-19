@@ -4,7 +4,7 @@
  * shapes in lib/dispatch/types.ts and the page types in /features.
  */
 import type { Location } from "@/features/technician-locations/locations.types";
-import type { LeaveRecord } from "@/features/technicians-on-leave/leave.types";
+import { LEAVE_TYPES, type LeaveRecord, type LeaveType } from "@/features/technicians-on-leave/leave.types";
 import { JOB_STATUSES, TECHNICIAN_ROLES, type Job, type JobChanges, type TechnicianRole } from "@/lib/dispatch/types";
 import { db } from "./db";
 import { isISODate, isTime, isUuid, nairobiToday } from "./http";
@@ -376,26 +376,124 @@ export async function countTechniciansOnLeave(date: string): Promise<number> {
   return rows[0].count;
 }
 
-/** Leave that ends today or later, plus the last 60 days for reference. */
-export async function listLeave(): Promise<LeaveRecord[]> {
+const LEAVE_SELECT = `
+  select l.id,
+         l.technician_id                      as "technicianId",
+         t.full_name                          as technician,
+         t.role,
+         coalesce(loc.name, '')               as location,
+         l.leave_type                         as type,
+         to_char(l.start_date, 'YYYY-MM-DD')  as start,
+         to_char(l.end_date, 'YYYY-MM-DD')    as "end",
+         l.status,
+         l.notes
+  from public.technician_leave l
+  join public.technicians t on t.id = l.technician_id and t.is_active
+  left join public.locations loc on loc.id = t.location_id`;
+
+/**
+ * Leave records for the leave page: current, upcoming, and ended in the last 60 days.
+ * With `from`/`to`: only APPROVED leave that overlaps those dates (the schedule grid's red rows).
+ */
+export async function listLeave(range?: { from: string; to: string }): Promise<LeaveRecord[]> {
+  if (range) {
+    const { rows } = await db().query(
+      `${LEAVE_SELECT}
+       where l.status = 'Approved' and l.start_date <= $2::date and l.end_date >= $1::date
+       order by l.start_date`,
+      [range.from, range.to],
+    );
+    return rows;
+  }
   const { rows } = await db().query(
-    `select l.id,
-            t.full_name                          as technician,
-            t.role,
-            coalesce(loc.name, '')               as location,
-            l.leave_type                         as type,
-            to_char(l.start_date, 'YYYY-MM-DD')  as start,
-            to_char(l.end_date, 'YYYY-MM-DD')    as "end",
-            l.status,
-            l.notes
-     from public.technician_leave l
-     join public.technicians t on t.id = l.technician_id
-     left join public.locations loc on loc.id = t.location_id
+    `${LEAVE_SELECT}
      where l.end_date >= $1::date - 60
      order by l.start_date desc, t.full_name`,
     [nairobiToday()],
   );
   return rows;
+}
+
+export type NewLeave = {
+  technicianId: string;
+  type: LeaveType;
+  start: string;
+  end: string;
+  notes: string;
+};
+
+/** Checks a leave record from the form. The browser checks the same things; this is the real guard. */
+export function validateNewLeave(input: unknown): { ok: true; value: NewLeave } | { ok: false; message: string } {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, message: "Send the leave details." };
+  const i = input as Record<string, unknown>;
+  if (!isUuid(i.technicianId)) return { ok: false, message: "Choose a technician." };
+  if (!LEAVE_TYPES.includes(i.type as LeaveType)) return { ok: false, message: "Choose a leave type." };
+  if (!isISODate(i.start)) return { ok: false, message: "Choose the first day of leave." };
+  if (!isISODate(i.end)) return { ok: false, message: "Choose the last day of leave." };
+  if ((i.end as string) < (i.start as string)) return { ok: false, message: "The last day can't be before the first day." };
+  const notes = typeof i.notes === "string" ? i.notes.trim() : "";
+  if (notes.length > 500) return { ok: false, message: "Notes must be 500 characters or fewer." };
+  if (i.type === "Other" && !notes) return { ok: false, message: "Add a note saying what kind of leave this is." };
+  return { ok: true, value: { technicianId: i.technicianId, type: i.type as LeaveType, start: i.start, end: i.end, notes } };
+}
+
+export type CreateLeaveResult =
+  | { ok: true; record: LeaveRecord; jobsMovedToReview: number }
+  | { ok: false; status: 400 | 409; message: string };
+
+/**
+ * Records approved leave. In one step, all or nothing:
+ *   • refuses leave that overlaps leave the technician already has (names the existing dates);
+ *   • saves it as Approved — that is what makes the tech unavailable on those days;
+ *   • moves their Scheduled jobs inside the leave dates to Pending, so they appear in
+ *     "Needs review" with the reason "… is on leave that day" (the database sets the reason).
+ */
+export async function createLeave(leave: NewLeave): Promise<CreateLeaveResult> {
+  const client = await db().connect();
+  try {
+    await client.query("begin");
+    // Two leave records for the same tech saved at the same moment take turns here.
+    await client.query("select pg_advisory_xact_lock(hashtext('leave:' || $1))", [leave.technicianId]);
+    const tech = await client.query("select full_name from public.technicians where id = $1 and is_active", [
+      leave.technicianId,
+    ]);
+    if (!tech.rowCount) {
+      await client.query("rollback");
+      return { ok: false, status: 400, message: "That technician no longer exists." };
+    }
+    const overlap = await client.query(
+      `select to_char(start_date, 'Mon FMDD') as s, to_char(end_date, 'Mon FMDD, YYYY') as e
+         from public.technician_leave
+        where technician_id = $1 and status in ('Approved', 'Pending')
+          and start_date <= $3::date and end_date >= $2::date
+        order by start_date limit 1`,
+      [leave.technicianId, leave.start, leave.end],
+    );
+    if (overlap.rowCount) {
+      await client.query("rollback");
+      const { s, e } = overlap.rows[0];
+      return { ok: false, status: 409, message: `${tech.rows[0].full_name} already has leave from ${s} to ${e}.` };
+    }
+    const inserted = await client.query(
+      `insert into public.technician_leave (technician_id, leave_type, start_date, end_date, status, notes)
+       values ($1, $2, $3, $4, 'Approved', $5) returning id`,
+      [leave.technicianId, leave.type, leave.start, leave.end, leave.notes],
+    );
+    const moved = await client.query(
+      `update public.jobcards set status = 'Pending'
+        where technician_id = $1 and status = 'Scheduled'
+          and scheduled_date between $2::date and $3::date`,
+      [leave.technicianId, leave.start, leave.end],
+    );
+    await client.query("commit");
+    const { rows } = await db().query(`${LEAVE_SELECT} where l.id = $1`, [inserted.rows[0].id]);
+    return { ok: true, record: rows[0], jobsMovedToReview: moved.rowCount ?? 0 };
+  } catch (e) {
+    await client.query("rollback").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
 // ---------------------------------------------------------------------------
