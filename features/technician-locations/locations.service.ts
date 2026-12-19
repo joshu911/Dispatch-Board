@@ -1,12 +1,12 @@
 /**
- * Weekly technician → location assignments for the "Technician Locations" page.
- * Backend: GET {API_BASE_URL}/location-assignments → { weekStart, weekEnd, assignments: [...] }
- * (handler: app/api/location-assignments/route.ts)
+ * Data only the "Technician Locations" page needs (technicians themselves come from the shared provider).
+ * Backend: GET {API_BASE_URL}/locations → [{ id, name }] (handler: app/api/locations/route.ts)
  */
 import { api } from "@/lib/api/client";
 import { endpoints } from "@/lib/api/endpoints";
-import type { WeeklyAssignments } from "./locations.types";
+import type { Location } from "./locations.types";
 
-export async function getWeeklyAssignments(): Promise<WeeklyAssignments> {
-  return api.get<WeeklyAssignments>(endpoints.weeklyAssignments);
+/** Every active location, A–Z, for the location dropdown. */
+export async function getLocations(): Promise<Location[]> {
+  return api.get<Location[]>(endpoints.locations);
 }

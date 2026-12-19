@@ -1,11 +1,18 @@
-export type LocationAssignment = {
-  technician: string;
-  role: string;
-  location: string;
+/** A place technicians are assigned to (YWCA, Kikuyu, ...). */
+export type Location = {
+  id: string;
+  name: string;
 };
 
-export type WeeklyAssignments = {
-  weekStart: string; // YYYY-MM-DD
-  weekEnd: string; // YYYY-MM-DD
-  assignments: LocationAssignment[];
+/** What the "Edit technician" form sends to PATCH /api/technicians/:id — only the fields that changed. The name is never sent. */
+export type TechnicianChangesInput = Partial<Omit<NewTechnicianInput, "name">>;
+
+/** What the "Add technician" form sends to POST /api/technicians. */
+export type NewTechnicianInput = {
+  name: string;
+  role: string;
+  locationId: string;
+  baseSpot: string; // optional exact place, "" when none
+  assignedFrom: string; // YYYY-MM-DD
+  assignedUntil: string | null; // YYYY-MM-DD, null = no end date
 };

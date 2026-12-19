@@ -57,6 +57,9 @@ const DispatchContext = createContext<DispatchContextValue | null>(null);
 
 const COULD_NOT_LOAD = "Couldn't load the schedule. Check the database connection and try again.";
 
+/** One shared empty list, so pages watching `technicians` don't reload on every render while loading. */
+const NO_TECHNICIANS: Technician[] = [];
+
 export function DispatchProvider({ children }: { children: ReactNode }) {
   const { showToast } = useToast();
 
@@ -224,7 +227,7 @@ export function DispatchProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<DispatchContextValue>(
     () => ({
-      technicians: technicians ?? [],
+      technicians: technicians ?? NO_TECHNICIANS,
       jobs,
       loading,
       error,

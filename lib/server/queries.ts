@@ -3,9 +3,9 @@
  * This is the only file that knows table and column names; it returns the exact
  * shapes in lib/dispatch/types.ts and the page types in /features.
  */
+import type { Location } from "@/features/technician-locations/locations.types";
 import type { LeaveRecord } from "@/features/technicians-on-leave/leave.types";
-import type { WeeklyAssignments } from "@/features/technician-locations/locations.types";
-import { JOB_STATUSES, type Job, type JobChanges } from "@/lib/dispatch/types";
+import { JOB_STATUSES, TECHNICIAN_ROLES, type Job, type JobChanges, type TechnicianRole } from "@/lib/dispatch/types";
 import { db } from "./db";
 import { isISODate, isTime, isUuid, nairobiToday } from "./http";
 
@@ -17,6 +17,8 @@ export type TechnicianRow = {
   locationId: string | null;
   location: string;
   baseSpot: string;
+  assignedFrom: string; // YYYY-MM-DD
+  assignedUntil: string | null; // YYYY-MM-DD, null = no end date
 };
 
 // ---------------------------------------------------------------------------
@@ -154,20 +156,208 @@ export async function updateJob(id: string, version: number, changes: JobChanges
 // Technicians
 // ---------------------------------------------------------------------------
 
+const TECHNICIAN_SELECT = `
+  select t.id,
+         t.full_name                             as name,
+         t.role,
+         t.location_id                           as "locationId",
+         coalesce(l.name, '')                    as location,
+         t.base_spot                             as "baseSpot",
+         to_char(t.assigned_from, 'YYYY-MM-DD')  as "assignedFrom",
+         to_char(t.assigned_until, 'YYYY-MM-DD') as "assignedUntil"
+  from public.technicians t
+  left join public.locations l on l.id = t.location_id`;
+
 export async function listTechnicians(): Promise<TechnicianRow[]> {
-  const { rows } = await db().query(
-    `select t.id,
-            t.full_name             as name,
-            t.role,
-            t.location_id           as "locationId",
-            coalesce(l.name, '')    as location,
-            t.base_spot             as "baseSpot"
-     from public.technicians t
-     left join public.locations l on l.id = t.location_id
-     where t.is_active
-     order by l.name nulls last, t.full_name`,
-  );
+  const { rows } = await db().query(`${TECHNICIAN_SELECT} where t.is_active order by l.name nulls last, t.full_name`);
   return rows;
+}
+
+export type NewTechnician = {
+  name: string;
+  role: TechnicianRole;
+  locationId: string;
+  baseSpot: string;
+  assignedFrom: string;
+  assignedUntil: string | null;
+};
+
+/**
+ * Checks a new technician from the form. Returns the cleaned-up values, or a plain-language
+ * message naming the first problem. The browser checks the same things; this is the real guard.
+ */
+export function validateNewTechnician(input: unknown): { ok: true; value: NewTechnician } | { ok: false; message: string } {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, message: "Send the technician's details." };
+  const i = input as Record<string, unknown>;
+  const name = typeof i.name === "string" ? i.name.trim().replace(/\s+/g, " ") : "";
+  if (name.length < 2 || name.length > 80) return { ok: false, message: "Full name must be 2–80 characters." };
+  if (!/^[\p{L}][\p{L}\p{M} .'-]*$/u.test(name)) return { ok: false, message: "Full name can only contain letters, spaces, apostrophes and hyphens." };
+  if (!TECHNICIAN_ROLES.includes(i.role as TechnicianRole)) return { ok: false, message: "Choose a role." };
+  if (!isUuid(i.locationId)) return { ok: false, message: "Choose a location." };
+  const baseSpot = typeof i.baseSpot === "string" ? i.baseSpot.trim() : "";
+  if (baseSpot.length > 80) return { ok: false, message: "Spot must be 80 characters or fewer." };
+  if (!isISODate(i.assignedFrom)) return { ok: false, message: "Choose the first day at the location." };
+  const until = i.assignedUntil === null || i.assignedUntil === undefined || i.assignedUntil === "" ? null : i.assignedUntil;
+  if (until !== null && !isISODate(until)) return { ok: false, message: "The last day must be a date." };
+  if (until !== null && (until as string) < (i.assignedFrom as string)) return { ok: false, message: "The last day can't be before the first day." };
+  return {
+    ok: true,
+    value: { name, role: i.role as TechnicianRole, locationId: i.locationId, baseSpot, assignedFrom: i.assignedFrom, assignedUntil: until as string | null },
+  };
+}
+
+export type CreateResult = { ok: true; technician: TechnicianRow } | { ok: false; message: string };
+
+/** Adds a technician. Refuses a name already used by an active technician (case and extra spaces ignored). */
+export async function createTechnician(t: NewTechnician): Promise<CreateResult> {
+  const client = await db().connect();
+  try {
+    await client.query("begin");
+    // Two people adding the same name at the same moment take turns here.
+    await client.query("select pg_advisory_xact_lock(hashtext('technician-name:' || lower($1)))", [t.name]);
+    const taken = await client.query(
+      "select 1 from public.technicians where is_active and lower(full_name) = lower($1)",
+      [t.name],
+    );
+    if (taken.rowCount) {
+      await client.query("rollback");
+      return { ok: false, message: `${t.name} is already on the team.` };
+    }
+    const location = await client.query("select 1 from public.locations where id = $1 and is_active", [t.locationId]);
+    if (!location.rowCount) {
+      await client.query("rollback");
+      return { ok: false, message: "That location no longer exists." };
+    }
+    const inserted = await client.query(
+      `insert into public.technicians (full_name, role, location_id, base_spot, assigned_from, assigned_until)
+       values ($1, $2, $3, $4, $5, $6) returning id`,
+      [t.name, t.role, t.locationId, t.baseSpot, t.assignedFrom, t.assignedUntil],
+    );
+    await client.query("commit");
+    const { rows } = await db().query(`${TECHNICIAN_SELECT} where t.id = $1`, [inserted.rows[0].id]);
+    return { ok: true, technician: rows[0] };
+  } catch (e) {
+    await client.query("rollback").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+export type TechnicianChanges = Partial<Pick<NewTechnician, "role" | "locationId" | "baseSpot" | "assignedFrom" | "assignedUntil">>;
+
+/** Checks an edit from the form. The name can never be changed. */
+export function validateTechnicianChanges(
+  input: unknown,
+): { ok: true; value: TechnicianChanges } | { ok: false; message: string } {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, message: "Send the changes." };
+  const i = input as Record<string, unknown>;
+  if ("name" in i) return { ok: false, message: "A technician's name can't be changed." };
+  const allowed = new Set(["role", "locationId", "baseSpot", "assignedFrom", "assignedUntil"]);
+  for (const key of Object.keys(i)) if (!allowed.has(key)) return { ok: false, message: `${key} can't be changed here.` };
+  if (Object.keys(i).length === 0) return { ok: false, message: "Nothing to change." };
+
+  const value: TechnicianChanges = {};
+  if ("role" in i) {
+    if (!TECHNICIAN_ROLES.includes(i.role as TechnicianRole)) return { ok: false, message: "Choose a role." };
+    value.role = i.role as TechnicianRole;
+  }
+  if ("locationId" in i) {
+    if (!isUuid(i.locationId)) return { ok: false, message: "Choose a location." };
+    value.locationId = i.locationId;
+  }
+  if ("baseSpot" in i) {
+    const spot = typeof i.baseSpot === "string" ? i.baseSpot.trim() : "";
+    if (spot.length > 80) return { ok: false, message: "Spot must be 80 characters or fewer." };
+    value.baseSpot = spot;
+  }
+  if ("assignedFrom" in i) {
+    if (!isISODate(i.assignedFrom)) return { ok: false, message: "Choose the first day at the location." };
+    value.assignedFrom = i.assignedFrom;
+  }
+  if ("assignedUntil" in i) {
+    const until = i.assignedUntil === null || i.assignedUntil === "" ? null : i.assignedUntil;
+    if (until !== null && !isISODate(until)) return { ok: false, message: "The last day must be a date." };
+    value.assignedUntil = until as string | null;
+  }
+  return { ok: true, value };
+}
+
+const TECH_COLUMN: Record<keyof TechnicianChanges, string> = {
+  role: "role",
+  locationId: "location_id",
+  baseSpot: "base_spot",
+  assignedFrom: "assigned_from",
+  assignedUntil: "assigned_until",
+};
+
+export type TechnicianUpdateResult =
+  | { ok: true; technician: TechnicianRow }
+  | { ok: false; status: 400 | 404; message: string };
+
+/** Saves an edit to an active technician. The database refuses an Until before the From. */
+export async function updateTechnician(id: string, changes: TechnicianChanges): Promise<TechnicianUpdateResult> {
+  if (changes.locationId) {
+    const location = await db().query("select 1 from public.locations where id = $1 and is_active", [changes.locationId]);
+    if (!location.rowCount) return { ok: false, status: 400, message: "That location no longer exists." };
+  }
+  const sets: string[] = [];
+  const values: unknown[] = [id];
+  for (const [key, value] of Object.entries(changes) as [keyof TechnicianChanges, unknown][]) {
+    values.push(value);
+    sets.push(`${TECH_COLUMN[key]} = $${values.length}`);
+  }
+  try {
+    const { rowCount } = await db().query(
+      `update public.technicians set ${sets.join(", ")} where id = $1 and is_active`,
+      values,
+    );
+    if (!rowCount) return { ok: false, status: 404, message: "That technician has been deleted." };
+  } catch (e) {
+    if ((e as { constraint?: string }).constraint === "technicians_assignment_dates_in_order")
+      return { ok: false, status: 400, message: "The last day can't be before the first day." };
+    throw e;
+  }
+  const { rows } = await db().query(`${TECHNICIAN_SELECT} where t.id = $1`, [id]);
+  return { ok: true, technician: rows[0] };
+}
+
+export type DeleteResult = { ok: true; jobsMovedToReview: number } | { ok: false };
+
+/**
+ * PERMANENTLY deletes a technician (it can't be undone). In one step, all or nothing:
+ *   1. their unfinished jobs (Scheduled, In progress, Pending — any date) are unassigned and set to
+ *      Pending, so they show up in "Needs review" instead of disappearing;
+ *   2. the technician row is deleted. The database then empties the technician on their
+ *      completed/cancelled jobcards (they show "Unassigned") and deletes their leave records.
+ * Returns how many of the moved jobs are from today onwards (or have no date yet).
+ */
+export async function deleteTechnician(id: string): Promise<DeleteResult> {
+  const client = await db().connect();
+  try {
+    await client.query("begin");
+    const exists = await client.query("select 1 from public.technicians where id = $1 for update", [id]);
+    if (!exists.rowCount) {
+      await client.query("rollback");
+      return { ok: false };
+    }
+    const moved = await client.query(
+      `update public.jobcards
+          set technician_id = null, status = 'Pending'
+        where technician_id = $1
+          and status in ('Scheduled', 'In progress', 'Pending')
+        returning (scheduled_date is null or scheduled_date >= $2::date) as upcoming`,
+      [id, nairobiToday()],
+    );
+    await client.query("delete from public.technicians where id = $1", [id]);
+    await client.query("commit");
+    return { ok: true, jobsMovedToReview: moved.rows.filter((r) => r.upcoming).length };
+  } catch (e) {
+    await client.query("rollback").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -212,19 +402,8 @@ export async function listLeave(): Promise<LeaveRecord[]> {
 // Locations
 // ---------------------------------------------------------------------------
 
-/** Where each active technician works, for the current week (Monday–Sunday, Nairobi time). */
-export async function weeklyAssignments(): Promise<WeeklyAssignments> {
-  const today = nairobiToday();
-  const weekday = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7; // Monday = 0
-  const shift = (days: number) => {
-    const d = new Date(`${today}T12:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + days);
-    return d.toISOString().slice(0, 10);
-  };
-  const techs = await listTechnicians();
-  return {
-    weekStart: shift(-weekday),
-    weekEnd: shift(6 - weekday),
-    assignments: techs.map((t) => ({ technician: t.name, role: t.role, location: t.location })),
-  };
+/** Every active location, A–Z (for the location dropdown). */
+export async function listLocations(): Promise<Location[]> {
+  const { rows } = await db().query("select id, name from public.locations where is_active order by name");
+  return rows;
 }

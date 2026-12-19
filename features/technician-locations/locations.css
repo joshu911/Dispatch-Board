@@ -1,0 +1,8 @@
+/* Styles only the Technician Locations page uses. */
+.tech-drawer { animation:tech-drawer-in .18s ease-out; }
+@keyframes tech-drawer-in { from { transform:translateX(24px); opacity:.6; } to { transform:none; opacity:1; } }
+.tech-field-error { margin-top:6px; color:#b83a3a; font-size:10px; }
+.tech-form-error { border-radius:8px; background:#fdeeee; padding:10px 12px; color:#9b2f2f; font-size:11px; line-height:1.5; }
+.ended-pill { display:inline-flex; margin-left:8px; border-radius:999px; background:#fdf1e2; padding:2px 8px; color:#a35d0b; font-size:10px; font-weight:600; }
+.primary-button.tech-danger-button { background:#b42f3c; } .primary-button.tech-danger-button:hover { background:#9c2633; }
+.secondary-button.tech-danger-text { color:#b42f3c; }

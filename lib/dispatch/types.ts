@@ -39,7 +39,7 @@ export type Job = {
 /** The fields a dispatcher can change on a jobcard. */
 export type JobChanges = Partial<Pick<Job, "technicianId" | "date" | "time" | "duration" | "status" | "notes">>;
 
-export const TECHNICIAN_ROLES = ["Technician", "Supervisor", "Trainee", "Rider", "QC"] as const;
+export const TECHNICIAN_ROLES = ["Technician", "Trainee", "QC"] as const;
 export type TechnicianRole = (typeof TECHNICIAN_ROLES)[number];
 
 export type AvatarColor = "blue" | "violet" | "amber" | "rose" | "green" | "slate" | "cyan";
@@ -51,6 +51,8 @@ export type Technician = {
   locationId: string | null;
   location: string; // location name, NO_LOCATION when not set
   baseSpot: string; // exact place within the location, e.g. "Quickmart" ("" when none)
+  assignedFrom: string; // YYYY-MM-DD, first day at the location
+  assignedUntil: string | null; // YYYY-MM-DD, last day at the location; null = no end date
   initials: string; // worked out in the browser
   color: AvatarColor; // worked out in the browser, stays the same for each tech
 };
