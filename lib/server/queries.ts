@@ -28,7 +28,6 @@ export type TechnicianRow = {
 const JOB_SELECT = `
   select j.id,
          j.jc_ref                              as ref,
-         j.client,
          j.service_type                        as service,
          j.technician_id                       as "technicianId",
          coalesce(t.full_name, '')             as technician,

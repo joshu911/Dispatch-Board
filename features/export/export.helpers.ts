@@ -14,7 +14,6 @@ const toRow = (job: Job, technicians: Technician[]) => {
     job.location,
     job.date ?? "",
     job.ref,
-    job.client,
     job.service,
     job.time ? timeLabel(job.time) : "",
     String(job.duration),

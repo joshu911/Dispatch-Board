@@ -119,7 +119,6 @@ export function JobDetailDrawer({ job, technicians, onClose, onUpdate }: Props) 
   };
 
   const details: [string, string][] = [
-    ["Client", job.client || "—"],
     ["Service type", job.service],
     ["Technician", job.technician || "Unassigned"],
     ["Schedule date", job.date ? fmtDate(job.date) : "Not set"],

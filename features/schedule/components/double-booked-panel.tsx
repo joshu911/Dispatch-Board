@@ -59,8 +59,8 @@ export function DoubleBookedPanel({ pendingJobs, open, onToggle, onSelectJob }: 
                     </span>
                     <span className="text-muted-foreground">Technician</span>
                     <span className="text-right font-medium">{job.technician || "Unassigned"}</span>
-                    <span className="text-muted-foreground">Client</span>
-                    <span className="truncate text-right font-medium">{job.client || "—"}</span>
+                    <span className="text-muted-foreground">Service</span>
+                    <span className="truncate text-right font-medium">{job.service}</span>
                   </div>
                   <div className="mt-3 rounded-md bg-rose-50 px-2.5 py-2 text-[10px] leading-relaxed text-rose-800">
                     <b>Reason:</b> {conflictReason(job) ?? "Waiting for a dispatcher"}

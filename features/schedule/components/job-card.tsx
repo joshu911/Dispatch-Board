@@ -25,7 +25,7 @@ export function JobCard({ job, onSelect }: { job: Job; onSelect: (job: Job) => v
         )}
       </span>
       <span className="job-service">{job.service}</span>
-      <span className="job-client">{[job.location, job.client].filter(Boolean).join(" · ")}</span>
+      {job.location && <span className="job-client">{job.location}</span>}
     </button>
   );
 }

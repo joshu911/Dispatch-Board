@@ -16,7 +16,6 @@ export type ConflictType = "overlap" | "leave";
 export type Job = {
   id: string; // database id — used for saving, never shown
   ref: string; // jobcard reference shown to people, e.g. "JC12345"
-  client: string;
   service: ServiceType;
   technicianId: string | null; // null = not assigned yet
   technician: string; // technician name ("" when not assigned)
@@ -39,7 +38,7 @@ export type Job = {
 /** The fields a dispatcher can change on a jobcard. */
 export type JobChanges = Partial<Pick<Job, "technicianId" | "date" | "time" | "duration" | "status" | "notes">>;
 
-export const TECHNICIAN_ROLES = ["Technician", "Trainee", "QC"] as const;
+export const TECHNICIAN_ROLES = ["Technician", "Supervisor", "Trainee", "Rider", "QC"] as const;
 export type TechnicianRole = (typeof TECHNICIAN_ROLES)[number];
 
 export type AvatarColor = "blue" | "violet" | "amber" | "rose" | "green" | "slate" | "cyan";

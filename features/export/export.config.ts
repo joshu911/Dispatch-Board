@@ -13,7 +13,6 @@ export const CSV_HEADERS = [
   "Location",
   "Schedule date",
   "Jobcard reference",
-  "Client",
   "Service type",
   "Start time",
   "Duration (minutes)",
@@ -23,7 +22,7 @@ export const CSV_HEADERS = [
 /** The checklist shown on the page under "Included in your export". */
 export const INCLUDED_ITEMS = [
   "Technician, role and location",
-  "Jobcard and client details",
+  "Jobcard reference",
   "Service, start time and duration",
   "Status and schedule date",
 ] as const;
