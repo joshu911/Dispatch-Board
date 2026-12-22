@@ -22,7 +22,8 @@ type Props = {
 type Form = {
   name: string;
   role: TechnicianRole;
-  locationId: string;
+  locationId: string; // a location's id, NEW_LOCATION while typing a new one, "" when not chosen
+  newLocation: string;
   baseSpot: string;
   assignedFrom: string;
   assignedUntil: string;
@@ -32,10 +33,27 @@ type FieldErrors = Partial<Record<keyof Form, string>>;
 
 const cleanName = (name: string) => name.trim().replace(/\s+/g, " ");
 
+/** Dropdown value of the "+ New location…" option. */
+const NEW_LOCATION = "__new__";
+
+/** The listed location a typed name means (capitals and extra spaces ignored), if any. */
+const sameNamed = (typed: string, locations: Location[]) => {
+  const name = cleanName(typed).toLowerCase();
+  return name ? locations.find((l) => cleanName(l.name).toLowerCase() === name) : undefined;
+};
+
+/** What to send for the location: an existing id, or a new name (an existing match is used instead). */
+function locationChoice(form: Form, locations: Location[]): { locationId: string | null; newLocation: string | null } {
+  if (form.locationId !== NEW_LOCATION) return { locationId: form.locationId || null, newLocation: null };
+  const match = sameNamed(form.newLocation, locations);
+  return match ? { locationId: match.id, newLocation: null } : { locationId: null, newLocation: cleanName(form.newLocation) };
+}
+
 const formOf = (t: Technician): Form => ({
   name: t.name,
   role: t.role,
   locationId: t.locationId ?? "",
+  newLocation: "",
   baseSpot: t.baseSpot,
   assignedFrom: t.assignedFrom,
   assignedUntil: t.assignedUntil ?? "",
@@ -53,6 +71,12 @@ function check(form: Form, technicians: Technician[], adding: boolean): FieldErr
       errors.name = `${name} is already on the team.`;
   }
   if (!form.locationId) errors.locationId = "Choose a location.";
+  if (form.locationId === NEW_LOCATION) {
+    const place = cleanName(form.newLocation);
+    if (place.length < 2 || place.length > 60) errors.newLocation = "Enter the location (2–60 characters).";
+    else if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,'&()\/-]*$/u.test(place))
+      errors.newLocation = "Use letters, numbers, spaces and - / & ' . , ( ) only.";
+  }
   if (form.baseSpot.trim().length > 80) errors.baseSpot = "Keep it to 80 characters or fewer.";
   if (!form.assignedFrom) errors.assignedFrom = "Choose the first day.";
   if (form.assignedUntil && form.assignedFrom && form.assignedUntil < form.assignedFrom)
@@ -61,10 +85,12 @@ function check(form: Form, technicians: Technician[], adding: boolean): FieldErr
 }
 
 /** Only the fields that differ from the technician as they were when the form opened. */
-function changesFrom(original: Technician, form: Form): TechnicianChangesInput {
+function changesFrom(original: Technician, form: Form, locations: Location[]): TechnicianChangesInput {
   const changes: TechnicianChangesInput = {};
   if (form.role !== original.role) changes.role = form.role;
-  if (form.locationId !== (original.locationId ?? "")) changes.locationId = form.locationId;
+  const place = locationChoice(form, locations);
+  if (place.newLocation) changes.newLocation = place.newLocation;
+  else if (place.locationId && place.locationId !== original.locationId) changes.locationId = place.locationId;
   if (form.baseSpot.trim() !== original.baseSpot) changes.baseSpot = form.baseSpot.trim();
   if (form.assignedFrom !== original.assignedFrom) changes.assignedFrom = form.assignedFrom;
   if ((form.assignedUntil || null) !== original.assignedUntil) changes.assignedUntil = form.assignedUntil || null;
@@ -91,18 +117,34 @@ export function TechnicianFormDrawer({
   const [form, setForm] = useState<Form>(() =>
     technician
       ? formOf(technician)
-      : { name: "", role: "Technician", locationId: "", baseSpot: "", assignedFrom: today, assignedUntil: "" },
+      : { name: "", role: "Technician", locationId: "", newLocation: "", baseSpot: "", assignedFrom: today, assignedUntil: "" },
   );
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const firstFieldRef = useRef<HTMLInputElement & HTMLSelectElement>(null);
+  const newLocationRef = useRef<HTMLInputElement>(null);
+  const locationSelectRef = useRef<HTMLSelectElement>(null);
+  const typingLocation = form.locationId === NEW_LOCATION;
+  const typedMatch = typingLocation ? sameNamed(form.newLocation, locations) : undefined;
 
-  const changes = original ? changesFrom(original, form) : {};
+  const changes = original ? changesFrom(original, form, locations) : {};
   const hasChanges = Object.keys(changes).length > 0;
 
   useEffect(() => firstFieldRef.current?.focus(), []);
+
+  const chooseLocation = (value: string) => {
+    set("locationId")(value);
+    setErrors((e) => ({ ...e, newLocation: undefined }));
+    if (value === NEW_LOCATION) requestAnimationFrame(() => newLocationRef.current?.focus());
+  };
+
+  const backToList = () => {
+    setForm((f) => ({ ...f, locationId: original?.locationId ?? "", newLocation: "" }));
+    setErrors((e) => ({ ...e, locationId: undefined, newLocation: undefined }));
+    requestAnimationFrame(() => locationSelectRef.current?.focus());
+  };
 
   // Escape backs out of the delete question first, then closes (never while saving).
   useEffect(() => {
@@ -137,7 +179,7 @@ export function TechnicianFormDrawer({
           await createTechnician({
             name: cleanName(form.name),
             role: form.role,
-            locationId: form.locationId,
+            ...locationChoice(form, locations),
             baseSpot: form.baseSpot.trim(),
             assignedFrom: form.assignedFrom,
             assignedUntil: form.assignedUntil || null,
@@ -236,24 +278,60 @@ export function TechnicianFormDrawer({
                 ))}
               </select>
             </label>
-            <label className="block text-xs font-medium">
-              Location
-              <select
-                value={form.locationId}
-                onChange={(e) => set("locationId")(e.target.value)}
-                className="control-input mt-2 w-full"
-                aria-invalid={!!errors.locationId}
-                aria-describedby={errors.locationId ? "locationId-error" : undefined}
-              >
-                <option value="">Choose…</option>
-                {locations.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
-              {fieldError("locationId")}
-            </label>
+            {typingLocation ? (
+              <div className="block text-xs font-medium">
+                <label htmlFor="new-location">New location</label>
+                <input
+                  id="new-location"
+                  ref={newLocationRef}
+                  value={form.newLocation}
+                  onChange={(e) => set("newLocation")(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      e.nativeEvent.stopImmediatePropagation();
+                      backToList();
+                    }
+                  }}
+                  className="control-input mt-2 w-full"
+                  autoComplete="off"
+                  maxLength={60}
+                  aria-invalid={!!errors.newLocation}
+                  aria-describedby={errors.newLocation ? "newLocation-error" : "new-location-help"}
+                />
+                {fieldError("newLocation") || (
+                  <p id="new-location-help" className="mt-1.5 text-[10px] text-muted-foreground">
+                    {typedMatch ? `Already in the list. ${typedMatch.name} will be used.` : "Added to the list when you save."}
+                  </p>
+                )}
+                <button type="button" className="tech-link-button mt-1" onClick={backToList}>
+                  Choose from list
+                </button>
+              </div>
+            ) : (
+              <label className="block text-xs font-medium">
+                Location
+                <select
+                  ref={locationSelectRef}
+                  value={form.locationId}
+                  onChange={(e) => chooseLocation(e.target.value)}
+                  className="control-input mt-2 w-full"
+                  aria-invalid={!!errors.locationId}
+                  aria-describedby={errors.locationId ? "locationId-error" : undefined}
+                >
+                  <option value="">Choose…</option>
+                  <option value={NEW_LOCATION}>+ New location…</option>
+                  <optgroup label="Locations">
+                    {locations.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+                {fieldError("locationId")}
+              </label>
+            )}
           </div>
 
           <label className="block text-xs font-medium">

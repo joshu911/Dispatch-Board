@@ -6,6 +6,7 @@
 import type { Location } from "@/features/technician-locations/locations.types";
 import { LEAVE_TYPES, type LeaveRecord, type LeaveType } from "@/features/technicians-on-leave/leave.types";
 import { JOB_STATUSES, TECHNICIAN_ROLES, type Job, type JobChanges, type TechnicianRole } from "@/lib/dispatch/types";
+import type { PoolClient } from "pg";
 import { db } from "./db";
 import { isISODate, isTime, isUuid, nairobiToday } from "./http";
 
@@ -175,7 +176,10 @@ export async function listTechnicians(): Promise<TechnicianRow[]> {
 export type NewTechnician = {
   name: string;
   role: TechnicianRole;
-  locationId: string;
+  /** An existing location's id, or null when `newLocation` is given. */
+  locationId: string | null;
+  /** A location typed in the form; added to the list on save (or the existing one with that name is used). */
+  newLocation: string | null;
   baseSpot: string;
   assignedFrom: string;
   assignedUntil: string | null;
@@ -192,7 +196,8 @@ export function validateNewTechnician(input: unknown): { ok: true; value: NewTec
   if (name.length < 2 || name.length > 80) return { ok: false, message: "Full name must be 2–80 characters." };
   if (!/^[\p{L}][\p{L}\p{M} .'-]*$/u.test(name)) return { ok: false, message: "Full name can only contain letters, spaces, apostrophes and hyphens." };
   if (!TECHNICIAN_ROLES.includes(i.role as TechnicianRole)) return { ok: false, message: "Choose a role." };
-  if (!isUuid(i.locationId)) return { ok: false, message: "Choose a location." };
+  const place = checkLocationChoice(i);
+  if (!place.ok) return place;
   const baseSpot = typeof i.baseSpot === "string" ? i.baseSpot.trim() : "";
   if (baseSpot.length > 80) return { ok: false, message: "Spot must be 80 characters or fewer." };
   if (!isISODate(i.assignedFrom)) return { ok: false, message: "Choose the first day at the location." };
@@ -201,7 +206,7 @@ export function validateNewTechnician(input: unknown): { ok: true; value: NewTec
   if (until !== null && (until as string) < (i.assignedFrom as string)) return { ok: false, message: "The last day can't be before the first day." };
   return {
     ok: true,
-    value: { name, role: i.role as TechnicianRole, locationId: i.locationId, baseSpot, assignedFrom: i.assignedFrom, assignedUntil: until as string | null },
+    value: { name, role: i.role as TechnicianRole, ...place.value, baseSpot, assignedFrom: i.assignedFrom, assignedUntil: until as string | null },
   };
 }
 
@@ -222,15 +227,15 @@ export async function createTechnician(t: NewTechnician): Promise<CreateResult> 
       await client.query("rollback");
       return { ok: false, message: `${t.name} is already on the team.` };
     }
-    const location = await client.query("select 1 from public.locations where id = $1 and is_active", [t.locationId]);
-    if (!location.rowCount) {
+    const locationId = await resolveLocation(client, t);
+    if (!locationId) {
       await client.query("rollback");
       return { ok: false, message: "That location no longer exists." };
     }
     const inserted = await client.query(
       `insert into public.technicians (full_name, role, location_id, base_spot, assigned_from, assigned_until)
        values ($1, $2, $3, $4, $5, $6) returning id`,
-      [t.name, t.role, t.locationId, t.baseSpot, t.assignedFrom, t.assignedUntil],
+      [t.name, t.role, locationId, t.baseSpot, t.assignedFrom, t.assignedUntil],
     );
     await client.query("commit");
     const { rows } = await db().query(`${TECHNICIAN_SELECT} where t.id = $1`, [inserted.rows[0].id]);
@@ -243,7 +248,9 @@ export async function createTechnician(t: NewTechnician): Promise<CreateResult> 
   }
 }
 
-export type TechnicianChanges = Partial<Pick<NewTechnician, "role" | "locationId" | "baseSpot" | "assignedFrom" | "assignedUntil">>;
+export type TechnicianChanges = Partial<
+  Pick<NewTechnician, "role" | "locationId" | "newLocation" | "baseSpot" | "assignedFrom" | "assignedUntil">
+>;
 
 /** Checks an edit from the form. The name can never be changed. */
 export function validateTechnicianChanges(
@@ -252,7 +259,7 @@ export function validateTechnicianChanges(
   if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, message: "Send the changes." };
   const i = input as Record<string, unknown>;
   if ("name" in i) return { ok: false, message: "A technician's name can't be changed." };
-  const allowed = new Set(["role", "locationId", "baseSpot", "assignedFrom", "assignedUntil"]);
+  const allowed = new Set(["role", "locationId", "newLocation", "baseSpot", "assignedFrom", "assignedUntil"]);
   for (const key of Object.keys(i)) if (!allowed.has(key)) return { ok: false, message: `${key} can't be changed here.` };
   if (Object.keys(i).length === 0) return { ok: false, message: "Nothing to change." };
 
@@ -261,9 +268,10 @@ export function validateTechnicianChanges(
     if (!TECHNICIAN_ROLES.includes(i.role as TechnicianRole)) return { ok: false, message: "Choose a role." };
     value.role = i.role as TechnicianRole;
   }
-  if ("locationId" in i) {
-    if (!isUuid(i.locationId)) return { ok: false, message: "Choose a location." };
-    value.locationId = i.locationId;
+  if ("locationId" in i || "newLocation" in i) {
+    const place = checkLocationChoice(i);
+    if (!place.ok) return place;
+    Object.assign(value, place.value);
   }
   if ("baseSpot" in i) {
     const spot = typeof i.baseSpot === "string" ? i.baseSpot.trim() : "";
@@ -282,7 +290,7 @@ export function validateTechnicianChanges(
   return { ok: true, value };
 }
 
-const TECH_COLUMN: Record<keyof TechnicianChanges, string> = {
+const TECH_COLUMN: Record<Exclude<keyof TechnicianChanges, "newLocation">, string> = {
   role: "role",
   locationId: "location_id",
   baseSpot: "base_spot",
@@ -296,26 +304,41 @@ export type TechnicianUpdateResult =
 
 /** Saves an edit to an active technician. The database refuses an Until before the From. */
 export async function updateTechnician(id: string, changes: TechnicianChanges): Promise<TechnicianUpdateResult> {
-  if (changes.locationId) {
-    const location = await db().query("select 1 from public.locations where id = $1 and is_active", [changes.locationId]);
-    if (!location.rowCount) return { ok: false, status: 400, message: "That location no longer exists." };
-  }
-  const sets: string[] = [];
-  const values: unknown[] = [id];
-  for (const [key, value] of Object.entries(changes) as [keyof TechnicianChanges, unknown][]) {
-    values.push(value);
-    sets.push(`${TECH_COLUMN[key]} = $${values.length}`);
-  }
+  const client = await db().connect();
   try {
-    const { rowCount } = await db().query(
+    await client.query("begin");
+    const { newLocation, locationId, ...rest } = changes;
+    const columns: Partial<Record<keyof TechnicianChanges, unknown>> = { ...rest };
+    if (newLocation || locationId) {
+      const resolved = await resolveLocation(client, { locationId: locationId ?? null, newLocation: newLocation ?? null });
+      if (!resolved) {
+        await client.query("rollback");
+        return { ok: false, status: 400, message: "That location no longer exists." };
+      }
+      columns.locationId = resolved;
+    }
+    const sets: string[] = [];
+    const values: unknown[] = [id];
+    for (const [key, value] of Object.entries(columns) as [keyof typeof TECH_COLUMN, unknown][]) {
+      values.push(value);
+      sets.push(`${TECH_COLUMN[key]} = $${values.length}`);
+    }
+    const { rowCount } = await client.query(
       `update public.technicians set ${sets.join(", ")} where id = $1 and is_active`,
       values,
     );
-    if (!rowCount) return { ok: false, status: 404, message: "That technician has been deleted." };
+    if (!rowCount) {
+      await client.query("rollback");
+      return { ok: false, status: 404, message: "That technician has been deleted." };
+    }
+    await client.query("commit");
   } catch (e) {
+    await client.query("rollback").catch(() => {});
     if ((e as { constraint?: string }).constraint === "technicians_assignment_dates_in_order")
       return { ok: false, status: 400, message: "The last day can't be before the first day." };
     throw e;
+  } finally {
+    client.release();
   }
   const { rows } = await db().query(`${TECHNICIAN_SELECT} where t.id = $1`, [id]);
   return { ok: true, technician: rows[0] };
@@ -498,6 +521,60 @@ export async function createLeave(leave: NewLeave): Promise<CreateLeaveResult> {
 // ---------------------------------------------------------------------------
 // Locations
 // ---------------------------------------------------------------------------
+
+/** Tidies a typed location name: trims and collapses spaces. Letters, digits and - / & ' . , ( ) only. */
+export function cleanLocationName(input: unknown): { ok: true; value: string } | { ok: false; message: string } {
+  const name = typeof input === "string" ? input.trim().replace(/\s+/g, " ") : "";
+  if (name.length < 2 || name.length > 60) return { ok: false, message: "New location must be 2–60 characters." };
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,'&()\/-]*$/u.test(name))
+    return { ok: false, message: "New location can only contain letters, numbers, spaces and - / & ' . , ( )" };
+  return { ok: true, value: name };
+}
+
+/** The form sends either an existing location's id or a typed new name — exactly one. */
+function checkLocationChoice(
+  i: Record<string, unknown>,
+): { ok: true; value: { locationId: string | null; newLocation: string | null } } | { ok: false; message: string } {
+  const typed = i.newLocation !== undefined && i.newLocation !== null && i.newLocation !== "";
+  if (typed) {
+    if (i.locationId) return { ok: false, message: "Choose a location or type a new one, not both." };
+    const name = cleanLocationName(i.newLocation);
+    return name.ok ? { ok: true, value: { locationId: null, newLocation: name.value } } : name;
+  }
+  if (!isUuid(i.locationId)) return { ok: false, message: "Choose a location." };
+  return { ok: true, value: { locationId: i.locationId, newLocation: null } };
+}
+
+/**
+ * The location id to save on a technician, inside the caller's transaction.
+ *   existing id → that id if the location is still active, otherwise null
+ *   typed name  → the location already called that (capitals/spaces ignored; brought back if it was
+ *                 switched off), or a new one added to the list
+ */
+async function resolveLocation(
+  client: PoolClient,
+  choice: { locationId: string | null; newLocation: string | null },
+): Promise<string | null> {
+  if (!choice.newLocation) {
+    const { rowCount } = await client.query("select 1 from public.locations where id = $1 and is_active", [choice.locationId]);
+    return rowCount ? choice.locationId : null;
+  }
+  const name = choice.newLocation;
+  // Two people adding the same new location at once take turns here.
+  await client.query("select pg_advisory_xact_lock(hashtext('location-name:' || lower($1)))", [name]);
+  const found = await client.query(
+    `select id, is_active from public.locations
+      where lower(regexp_replace(btrim(name), '\\s+', ' ', 'g')) = lower($1)
+      order by is_active desc limit 1`,
+    [name],
+  );
+  if (found.rowCount) {
+    if (!found.rows[0].is_active) await client.query("update public.locations set is_active = true where id = $1", [found.rows[0].id]);
+    return found.rows[0].id;
+  }
+  const added = await client.query("insert into public.locations (name) values ($1) returning id", [name]);
+  return added.rows[0].id;
+}
 
 /** Every active location, A–Z (for the location dropdown). */
 export async function listLocations(): Promise<Location[]> {
